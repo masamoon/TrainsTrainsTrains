@@ -66,11 +66,16 @@ export class Board {
   private previewRaf = 0;
   private changed = false;
 
+  onBeat: (beat: number) => void = () => {};
+
   private result: RunResult | null = null;
-  private startedAt = 0;
-  private clock = 0; // seconds of playback
+  private lastNow = -1; // timestamp of the previous animation frame
+  private clock = 0; // seconds of playback, at 1x
   private playing = false;
-  private fast = false;
+  private speed = 1;
+  private paused = false;
+  private target = -1; // while paused, a step plays on to this clock time and holds there
+  private shownBeat = -1;
   private fired = -1;
   private effects: { ev: SimEvent; born: number }[] = [];
   private raf = 0;
@@ -313,15 +318,18 @@ export class Board {
 
   // Playback
 
-  play(result: RunResult): void {
+  play(result: RunResult, paused = false): void {
     this.clearPreview();
     this.result = result;
     this.playing = true;
     this.editable = false;
     this.fired = -1;
     this.effects = [];
-    this.fast = false;
-    this.startedAt = performance.now();
+    this.clock = 0;
+    this.paused = paused;
+    this.target = -1;
+    this.shownBeat = -1;
+    this.lastNow = -1;
     cancelAnimationFrame(this.raf);
     this.raf = requestAnimationFrame((t) => this.tick(t));
   }
@@ -330,6 +338,7 @@ export class Board {
     cancelAnimationFrame(this.raf);
     this.result = null;
     this.playing = false;
+    this.paused = false;
     this.effects = [];
     this.editable = true;
     this.draw();
@@ -339,24 +348,94 @@ export class Board {
     return this.playing;
   }
 
+  isPaused(): boolean {
+    return this.playing && this.paused;
+  }
+
+  // The beat on screen: trains stand in, or are moving out of, their cells for this beat.
+  beat(): number {
+    if (!this.result) return 0;
+    return Math.min(Math.floor((this.clock * 1000) / BEAT_MS), this.result.frames.length - 1);
+  }
+
+  lastBeat(): number {
+    return this.result ? this.result.frames.length - 1 : 0;
+  }
+
+  getSpeed(): number {
+    return this.speed;
+  }
+
+  // Playback speed carries over from one run to the next.
+  setSpeed(x: number): void {
+    this.speed = x;
+  }
+
+  setPaused(p: boolean): void {
+    if (!this.playing) return;
+    this.paused = p;
+    this.target = -1;
+    this.wake();
+  }
+
+  // Pause, then roll the trains on to the next beat (or back to the previous one) and hold.
+  stepBeat(by: 1 | -1): void {
+    if (!this.result || !this.playing) return;
+    this.paused = true;
+    const now = this.target >= 0 ? this.target : this.clock;
+    const cur = Math.floor((now * 1000) / BEAT_MS + 1e-6);
+    const next = Math.max(0, Math.min(cur + by, this.result.frames.length - 1));
+    if (by < 0) {
+      // Jump straight back; replay that beat's effects as if it had just happened.
+      this.clock = (next * BEAT_MS) / 1000;
+      this.target = -1;
+      this.fired = next - 1;
+      this.effects = [];
+    } else if (cur + by > this.result.frames.length - 1) {
+      // Past the last beat: let the run finish.
+      this.target = ((this.result.frames.length - 1 + 0.9) * BEAT_MS) / 1000;
+    } else this.target = (next * BEAT_MS) / 1000;
+    this.wake();
+  }
+
+  private wake(): void {
+    cancelAnimationFrame(this.raf);
+    this.lastNow = -1;
+    this.raf = requestAnimationFrame((t) => this.tick(t));
+  }
+
   private tick(now: number): void {
     if (!this.result) return;
-    // The first frame's timestamp can come from just before play() was called; a negative
-    // clock would index frame -1 and stop playback for good.
-    this.clock = Math.max(0, ((now - this.startedAt) / 1000) * (this.fast ? 2.5 : 1));
+    // Clamp the frame gap so a backgrounded tab doesn't jump the run forward.
+    const dt = this.lastNow < 0 ? 0 : Math.min(Math.max(now - this.lastNow, 0), 100) / 1000;
+    this.lastNow = now;
+    const before = this.clock;
+    if (!this.paused) this.clock += dt * this.speed;
+    else if (this.target >= 0) {
+      this.clock = Math.min(this.target, this.clock + dt * Math.max(this.speed, 2));
+      if (this.clock >= this.target) this.target = -1;
+    }
     const beats = this.result.frames.length - 1;
     const beat = Math.floor((this.clock * 1000) / BEAT_MS);
     while (this.fired < Math.min(beat, beats)) {
       this.fired += 1;
       for (const ev of this.result.events) if (ev.t === this.fired) this.effects.push({ ev, born: this.clock });
     }
+    // Effects age with the run, so they freeze while it's paused.
     this.effects = this.effects.filter((fx) => this.clock - fx.born < 1.6);
+    const shown = this.beat();
+    if (shown !== this.shownBeat) {
+      this.shownBeat = shown;
+      this.onBeat(shown);
+    }
     if (this.playing && this.clock * 1000 >= (beats + 0.9) * BEAT_MS) {
       this.playing = false;
+      this.paused = false;
       this.onFinish();
     }
     this.draw();
-    if (this.playing || this.effects.length > 0) this.raf = requestAnimationFrame((t) => this.tick(t));
+    const moving = this.clock !== before || !this.paused || this.target >= 0;
+    if (this.playing ? moving : this.effects.length > 0) this.raf = requestAnimationFrame((t) => this.tick(t));
   }
 
   // Drawing

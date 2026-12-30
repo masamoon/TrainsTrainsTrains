@@ -73,13 +73,21 @@ export function playScreen(save: Save, mode: "level" | "daily" | "lab", index: n
   const undoBtn = h("button", { class: "tool", onclick: doUndo }, toolIcon("undo"), "Undo");
   toolRow.append(undoBtn);
 
+  // While trains run, the tool row turns into playback controls: back a beat, pause, on a beat, speed.
+  const backBtn = h("button", { class: "tool", "aria-label": "Back one beat", onclick: () => board.stepBeat(-1) }, toolIcon("back"), "Back");
+  const pauseBtn = h("button", { class: "tool", onclick: togglePause }, toolIcon("pause"), "Pause");
+  const stepBtn = h("button", { class: "tool", "aria-label": "Step one beat", onclick: () => board.stepBeat(1) }, toolIcon("step"), "Step");
+  const speedBtn = h("button", { class: "tool", onclick: cycleSpeed });
+  const playRow = h("div", { class: "tools", role: "toolbar", "aria-label": "Playback", hidden: true }, backBtn, pauseBtn, stepBtn, speedBtn);
+  board.setSpeed(loadSpeed());
+
   const departBtn = h("button", { class: "btn btn-primary btn-wide", style: "min-height:58px;font-size:26px", onclick: depart }, "DEPART");
 
   const boardWrap = h("div", { class: "board-wrap" }, board.canvas);
   // Test mode (?test in the URL) adds a way to replay today's Daily Wye.
   const testMode = new URLSearchParams(location.search).has("test");
   const resetBtn = daily && testMode ? h("button", { class: "btn btn-ghost", onclick: resetToday }, "Reset today's puzzle (test mode)") : null;
-  const body = h("div", { class: "col play-body" }, departures, boardWrap, status, info, toolRow, departBtn, resetBtn);
+  const body = h("div", { class: "col play-body" }, departures, boardWrap, status, info, toolRow, playRow, departBtn, resetBtn);
   const el = h("main", { class: "screen" }, bar, body);
 
   board.onEdit = (before) => {
@@ -90,6 +98,8 @@ export function playScreen(save: Save, mode: "level" | "daily" | "lab", index: n
   };
   board.onHint = toast;
   board.onFinish = finished;
+  board.onBeat = showClock;
+  document.addEventListener("keydown", onKey);
 
   setTool("track");
   refresh();
@@ -105,9 +115,22 @@ export function playScreen(save: Save, mode: "level" | "daily" | "lab", index: n
 
   function refresh(): void {
     const n = lay.trackCount(pz);
-    trackLabel.textContent = `Track ${n} · par ${pz.par}` + (pz.deadline ? ` · home by beat ${pz.deadline}` : "");
-    starsBox.replaceChildren(starsSvg(n > 0 ? pz.starsFor(n) : 0, 20));
     const running = board.isPlaying();
+    if (running) showClock(board.beat());
+    else {
+      trackLabel.textContent = `Track ${n} · par ${pz.par}` + (pz.deadline ? ` · home by beat ${pz.deadline}` : "");
+      trackLabel.classList.remove("late");
+    }
+    starsBox.replaceChildren(starsSvg(n > 0 ? pz.starsFor(n) : 0, 20));
+    toolRow.hidden = running;
+    playRow.hidden = !running;
+    if (running) {
+      const paused = board.isPaused();
+      pauseBtn.replaceChildren(toolIcon(paused ? "play" : "pause"), paused ? "Play" : "Pause");
+      backBtn.disabled = board.beat() === 0;
+      speedBtn.replaceChildren(h("span", { class: "speed" }, `${board.getSpeed()}×`), "Speed");
+      speedBtn.setAttribute("aria-label", `Speed ${board.getSpeed()} times`);
+    }
     const finished = daily && save.dailyFinished(day);
     for (const [k, b] of toolButtons) b.disabled = running || finished || (k === "signal" && !signalsOpen);
     undoBtn.disabled = running || finished || undo.length === 0;
@@ -130,6 +153,43 @@ export function playScreen(save: Save, mode: "level" | "daily" | "lab", index: n
       rowsBox.replaceChildren(rows.length ? resultRows(rows, 14) : "");
       rowsBox.hidden = rows.length === 0;
     }
+  }
+
+  // The run's clock, in the status line: the beat on screen against the deadline.
+  function showClock(beat: number): void {
+    if (!board.isPlaying()) return;
+    const late = pz.deadline > 0 && beat > pz.deadline;
+    trackLabel.textContent = `Beat ${beat}` + (pz.deadline ? ` · home by beat ${pz.deadline}` : "") + (board.isPaused() ? " · paused" : "");
+    trackLabel.classList.toggle("late", late);
+    backBtn.disabled = beat === 0;
+  }
+
+  function togglePause(): void {
+    board.setPaused(!board.isPaused());
+    refresh();
+  }
+
+  function cycleSpeed(): void {
+    const speeds = [1, 2, 4];
+    const next = speeds[(speeds.indexOf(board.getSpeed()) + 1) % speeds.length];
+    board.setSpeed(next);
+    try {
+      localStorage.setItem(SPEED_KEY, String(next));
+    } catch {
+      // Private mode: the speed just isn't remembered.
+    }
+    refresh();
+  }
+
+  // Space pauses and plays; the arrow keys step a beat back or on.
+  function onKey(e: KeyboardEvent): void {
+    if (!board.isPlaying() || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === " ") togglePause();
+    else if (e.key === "ArrowRight") board.stepBeat(1);
+    else if (e.key === "ArrowLeft") board.stepBeat(-1);
+    else return;
+    e.preventDefault();
+    refresh();
   }
 
   function persist(): void {
@@ -267,6 +327,7 @@ export function playScreen(save: Save, mode: "level" | "daily" | "lab", index: n
     const big = starsSvg(s, 46);
     big.style.alignSelf = "center";
     let msg = `Track ${n}, par ${pz.par}.`;
+    if (pz.deadline) msg += ` Last train home on beat ${homeBeat()}, deadline ${pz.deadline}.`;
     if (s < 3) msg += ` Use ${pz.par} or fewer pieces for three stars.`;
     b.append(h("h2", {}, "ALL TRAINS HOME"), big, h("p", { class: "muted" }, msg));
     let primary: HTMLButtonElement;
@@ -285,6 +346,10 @@ export function playScreen(save: Save, mode: "level" | "daily" | "lab", index: n
     }
     b.append(h("button", { class: "btn btn-ghost", onclick: backToBuilding }, "Improve this stop"));
     primary.focus();
+  }
+
+  function homeBeat(): number {
+    return Math.max(0, ...(result?.events ?? []).filter((e) => e.kind === "arrived").map((e) => e.t));
   }
 
   // Prototypes keep no stars: just the result and the way to the next one.
@@ -386,15 +451,31 @@ export function playScreen(save: Save, mode: "level" | "daily" | "lab", index: n
     dispose: () => {
       closeOverlay();
       board.stop();
+      document.removeEventListener("keydown", onKey);
     },
   };
 }
 
-function toolIcon(key: Tool | "undo"): SVGSVGElement {
+const SPEED_KEY = "wye.speed";
+
+function loadSpeed(): number {
+  try {
+    const v = Number(localStorage.getItem(SPEED_KEY));
+    return [1, 2, 4].includes(v) ? v : 1;
+  } catch {
+    return 1;
+  }
+}
+
+function toolIcon(key: Tool | "undo" | "back" | "pause" | "play" | "step"): SVGSVGElement {
   const paths: Record<string, string> = {
     track: `<path d="M3 17 C9 17 9 5 17 5" fill="none" stroke="currentColor" stroke-width="3.2"/>`,
     signal: `<rect x="6" y="2" width="8" height="12" rx="3" fill="currentColor"/><circle cx="10" cy="8" r="2.4" fill="${COLORS.red}"/><rect x="9" y="14" width="2" height="5" fill="currentColor"/>`,
     erase: `<path d="M4 4 L16 16 M16 4 L4 16" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>`,
+    back: `<path d="M5 4 V16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M16 4 L8 10 L16 16 Z" fill="currentColor"/>`,
+    pause: `<rect x="5" y="4" width="3.6" height="12" rx="1" fill="currentColor"/><rect x="11.4" y="4" width="3.6" height="12" rx="1" fill="currentColor"/>`,
+    play: `<path d="M6 4 L16 10 L6 16 Z" fill="currentColor"/>`,
+    step: `<path d="M15 4 V16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M4 4 L12 10 L4 16 Z" fill="currentColor"/>`,
     undo: `<path d="M7 5 L3 9 L7 13 M3 9 H12 A5 5 0 0 1 12 19 H9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`,
   };
   const t = document.createElement("template");

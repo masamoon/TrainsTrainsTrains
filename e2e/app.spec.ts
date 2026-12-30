@@ -168,3 +168,34 @@ test("a block signal turns round with each tap, and one-way signals solve Block 
   await page.getByRole("button", { name: "DEPART" }).click();
   await expect(page.getByRole("heading", { name: "ALL TRAINS HOME" })).toBeVisible({ timeout: 15_000 });
 });
+
+test("a run shows its beat against the deadline, and can be paused, stepped and sped up", async ({ page }) => {
+  const i = LEVELS.findIndex((lv) => lv.id === "2-8");
+  const pz = loadLevel(i);
+  const levels = { [pz.id]: { stars: 0, layout: pz.solutionLayout().toData() } };
+  await page.addInitScript((json) => localStorage.setItem("trainstrains.save.v1", json), JSON.stringify({ levels, daily: {} }));
+  await page.goto(`./#/level/${i + 1}`);
+  await page.getByRole("button", { name: "DEPART" }).click();
+  await expect(page.getByRole("toolbar", { name: "Tools" })).toBeHidden();
+  await page.getByRole("button", { name: "Pause" }).click();
+  const status = page.locator(".status span").first();
+  await expect(status).toHaveText(new RegExp(`^Beat \\d+ · home by beat ${pz.deadline} · paused$`));
+  const beatNow = async () => Number((await status.textContent())!.match(/Beat (\d+)/)![1]);
+  const b = await beatNow();
+  await page.waitForTimeout(700);
+  expect(await beatNow()).toBe(b); // paused means paused
+  await page.getByRole("button", { name: "Step one beat" }).click();
+  await expect(status).toContainText(`Beat ${b + 1} `);
+  await page.keyboard.press("ArrowRight");
+  await expect(status).toContainText(`Beat ${b + 2} `);
+  await page.getByRole("button", { name: "Back one beat" }).click();
+  await expect(status).toContainText(`Beat ${b + 1} `);
+  await page.getByRole("button", { name: "Speed 1 times" }).click();
+  await page.getByRole("button", { name: "Speed 2 times" }).click();
+  await expect(page.getByRole("button", { name: "Speed 4 times" })).toBeVisible();
+  await page.getByRole("button", { name: "Play" }).click();
+  await expect(page.getByRole("heading", { name: "ALL TRAINS HOME" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(`deadline ${pz.deadline}.`)).toBeVisible();
+  // The speed is remembered for the next run.
+  expect(await page.evaluate(() => localStorage.getItem("wye.speed"))).toBe("4");
+});

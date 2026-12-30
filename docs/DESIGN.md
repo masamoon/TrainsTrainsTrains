@@ -115,12 +115,25 @@ and, where it uses signals, that it fails without them. Every campaign stop uses
 
 ### Mechanics we chose not to add
 
-- ~~**Chain or block signals**~~: reversed on 3 Oct 2026. The stop signal read as a pause, so fixing a crash was trial and error. The campaign is moving to one-way block signals with deadlines (see Difficulty lab): Lines 1 and 2 teach them now (2-6 facing, 2-7 timetable, 2-8 following signals), and Lines 3 to 13 were rebuilt as block-signal boards. Timed platforms retired with that rebuild. The Daily Wye still uses the stop signal.
+- ~~**Chain or block signals**~~: reversed on 3 Oct 2026. The stop signal read as a pause, so fixing a crash was trial and error. The campaign is moving to one-way block signals with deadlines (see Difficulty lab): Lines 1 and 2 teach them now (2-6 facing, 2-7 timetable, 2-8 following signals), and Lines 3 to 13 were rebuilt as block-signal boards. Timed platforms retired with that rebuild. The Daily Wye switches to block signals from No. 0094 (1 Jan 2027).
 - **Longer trains, one-way track**: each adds a rule every later level has to explain. Timed platforms were brought in for Line 7 and retired with the block-signal rebuild.
 
 ## Daily Wye
 
 One puzzle for everyone each day, generated from the date, so every player gets the same board with no server.
+
+### Block-signal dailies (from No. 0094, 1 Jan 2027)
+
+From No. 0094 the daily plays by the campaign's rules: one-way block signals and a deadline ("every train home by beat N").
+Those boards need the campaign's checks, which take seconds per board, so they are generated ahead of time, like Wordle's answer list, and shipped in `src/core/dailies.ts`:
+
+- `tools/lab/dailygen.ts` makes one board per day with the block-signal generator (`tools/lab/blockgen.ts`), from the weekday specs in `tools/lab/dailyspec.ts`. `tools/lab/dailyfreeze.ts` packs the unbroken run of days into `dailies.ts` and prints the week's numbers.
+- Every board is open ground split by a band of water, town, woods or hills that track crosses at one or two gaps (or one bore), never a corridor, with at least 1.5 free squares per piece of par, and at most 8 squares wide so it fits a phone.
+- Gates, as for the campaign: no answer without signals, no brainless signal recipe solves it, the deadline is the best run plus two beats, and the person model needs at least two Departs (Monday, Tuesday), three (Wednesday, Thursday), or gets stuck (Friday to Sunday). A day that finds nothing in 25 tries asks one step less of the model.
+- The week: Monday 7×7 with two depots; Tuesday 8×7 with three; Wednesday 8×8 with five trains; Thursday a ridge with one tunnel; Friday a goods train; Saturday and Sunday a depot sending two colours, sorted with a colour lamp.
+- The table is whole weeks long. When it runs out it starts over, and each board keeps its weekday. Run the generator again for more days before then (a year takes about ten minutes on four cores; its working files in `tools/lab/out/daily/` aren't committed, since the generator gives the same boards every time).
+
+Days before No. 0094 keep the stop-signal generator below, exactly as released.
 
 - Number: days since 30 Sep 2026, starting at No. 0001. Uses the player's local date, as Wordle does.
 - Difficulty follows the week, above a floor that always needs a signal (below): two lines Monday and Tuesday, three from Wednesday, with a ridge and tunnel on Thursday,

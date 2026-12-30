@@ -1,6 +1,15 @@
-// The Daily Wye: one puzzle per calendar day, generated from the day number so every
-// player gets the same board without a server.
+// The Daily Wye: one puzzle per calendar day, the same board for every player without a
+// server.
 //
+// From No. 0094 (Fri 1 Jan 2027) the daily uses the campaign's rules: one-way block
+// signals and a deadline. Those boards take seconds each to generate and check, far too
+// slow for a phone, so they are made ahead of time by tools/lab/dailygen.ts with the
+// campaign's gates (no brainless signal recipe solves them, the person model needs
+// several Departs or gets stuck, the deadline is the best run plus two beats) and shipped
+// in dailies.ts. When the table runs out it starts over; it is whole weeks long, so each
+// board keeps its weekday.
+//
+// Days before that keep the stop-signal generator below, exactly as they were released:
 // The generator lays out a working solution first (routes found across the grid, with
 // crossings, a sorting switch or a tunnel where the day calls for them), checks it in the
 // simulator, adding a stop signal if trains collide, and uses its track count as par.
@@ -15,12 +24,14 @@
 
 import { Layout } from "./layout";
 import { type Cell, DIRS, type Depot, type Dir, E, N, Puzzle, S, W, ckey, dirBetween, edgeKey, opp, step, tunnel } from "./puzzle";
+import { DAILIES } from "./dailies";
 import { run } from "./sim";
 import { signalFree } from "./solver";
 
 export const DEPARTURES = 6;
 const EPOCH_UTC = Date.UTC(2026, 8, 30); // Daily Wye No. 1
 export const FLOOR_FROM = 3; // first day held to the difficulty floor (Fri 2 Oct 2026)
+export const BLOCK_FROM = 94; // first block-signal day (Fri 1 Jan 2027)
 // Detours shift a train's timing two beats per two extra pieces, so a slack of 3 means
 // dodging a collision without a signal costs at least four extra pieces.
 const FLOOR_SLACK = 3;
@@ -39,6 +50,7 @@ export function msUntilTomorrow(now = new Date()): number {
 }
 
 const dateOf = (day: number) => new Date(EPOCH_UTC + (day - 1) * 86_400_000);
+export const dayOfWeek = (day: number): number => dateOf(day).getUTCDay(); // 0 = Sunday
 
 export function dateLabel(day: number): string {
   const d = dateOf(day);
@@ -126,6 +138,13 @@ const cache = new Map<number, Puzzle>();
 export function generate(day: number, useCache = true): Puzzle {
   const hit = useCache ? cache.get(day) : undefined;
   if (hit) return hit;
+  if (day >= BLOCK_FROM) {
+    const pz = Puzzle.fromData(DAILIES[(day - BLOCK_FROM) % DAILIES.length]);
+    pz.id = `daily-${day}`;
+    pz.name = `Daily Wye ${numberLabel(day)}`;
+    cache.set(day, pz);
+    return pz;
+  }
   const rng = new Rng(Math.imul(day, 2654435761) ^ 97531);
   const prof = profile(day);
   for (let attempt = 0; attempt < 400; attempt++) {

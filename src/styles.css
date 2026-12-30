@@ -547,3 +547,14 @@ button:focus-visible,
     transition: none !important;
   }
 }
+.status .late {
+  color: var(--red, #c8362e);
+}
+.tool .speed {
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 20px;
+}
+.tools[hidden] {
+  display: none;
+}

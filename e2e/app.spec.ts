@@ -75,6 +75,14 @@ test("the Daily Wye counts departures and ends with a shareable result", async (
   await expect(page.getByRole("button", { name: "NO DEPARTURES LEFT" })).toBeDisabled();
 });
 
+test("from No. 0094 the Daily Wye plays with block signals and a deadline", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2027-01-01T10:00:00"));
+  await page.goto("./#/daily");
+  await expect(page.getByText("DAILY WYE No. 0094")).toBeVisible();
+  await expect(page.getByText(/Track 0 · par \d+ · home by beat \d+/)).toBeVisible();
+  await expect(page.getByText(/every train to its platform by beat \d+/)).toBeVisible();
+});
+
 test("test mode can reset today's Daily Wye", async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto("./#/daily");

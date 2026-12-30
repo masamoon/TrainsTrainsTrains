@@ -56,7 +56,8 @@ export function playScreen(save: Save, mode: "level" | "daily" | "lab", index: n
   let info: HTMLElement | null = null;
   if (daily) {
     rowsBox = h("div", {});
-    info = h("div", { class: "info" }, rowsBox, h("p", { class: "muted" }, "Six departures to get every train to its platform. Each one adds a row to your result."));
+    const goal = pz.deadline ? `every train to its platform by beat ${pz.deadline}` : "every train to its platform";
+    info = h("div", { class: "info" }, rowsBox, h("p", { class: "muted" }, `Six departures to get ${goal}. Each one adds a row to your result.`));
   } else if (pz.introTitle) {
     info = h("div", { class: "info" }, h("div", {}, h("p", { style: "font-weight:700;font-size:16px" }, pz.introTitle), h("p", { class: "muted" }, pz.introText)));
   }

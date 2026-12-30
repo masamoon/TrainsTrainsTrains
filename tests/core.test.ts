@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { FLOOR_FROM, dateLabel, generate, meetsFloor, today } from "../src/core/daily";
+import { BLOCK_FROM, FLOOR_FROM, dateLabel, dayOfWeek, generate, meetsFloor, today } from "../src/core/daily";
+import { DAILIES } from "../src/core/dailies";
 import { Layout } from "../src/core/layout";
 import { LAB } from "../src/core/lab";
 import { FREE_STOPS, LEVELS, loadLevel } from "../src/core/levels";
@@ -380,8 +381,8 @@ describe("daily wye", () => {
     }
   }, 60_000);
 
-  it("needs at least one signal every day from No. 0003", () => {
-    for (let day = FLOOR_FROM; day < FLOOR_FROM + 400; day++) {
+  it("needs at least one stop signal every day from No. 0003 to the switch", () => {
+    for (let day = FLOOR_FROM; day < BLOCK_FROM; day++) {
       const pz = generate(day); // cached by the test above
       // The generator's own track crashes without its stop signal.
       const bare = pz.solutionLayout();
@@ -393,6 +394,39 @@ describe("daily wye", () => {
       expect(pz.trainCount(), `day ${day}`).toBeGreaterThanOrEqual(5);
     }
   }, 60_000);
+
+  it("uses one-way block signals and a deadline from No. 0094", () => {
+    expect(DAILIES.length % 7).toBe(0);
+    expect(DAILIES.length).toBeGreaterThanOrEqual(7 * 12);
+    for (let day = BLOCK_FROM; day < BLOCK_FROM + DAILIES.length; day++) {
+      const pz = generate(day);
+      expect(pz.blockSignals, `day ${day}`).toBe(true);
+      expect(pz.deadline, `day ${day}`).toBeGreaterThan(0);
+      expect(pz.w, `day ${day}`).toBeLessThanOrEqual(8); // fits a phone
+      // The reference answer gets everyone home on time, and fails with its signals taken out.
+      const lay = pz.solutionLayout();
+      expect(run(pz, lay).success, `day ${day}`).toBe(true);
+      expect(lay.stops.size, `day ${day}`).toBeGreaterThan(0);
+      lay.stops.clear();
+      lay.facing.clear();
+      expect(run(pz, lay).success, `day ${day}`).toBe(false);
+      // Open ground, not a corridor: at least half as many free squares again as par.
+      let free = 0;
+      for (let y = 0; y < pz.h; y++) for (let x = 0; x < pz.w; x++) if (pz.buildable({ x, y })) free++;
+      expect(free, `day ${day}`).toBeGreaterThanOrEqual(1.5 * pz.par);
+      // The week: tunnel Thursday, goods Friday, colour sorting at the weekend.
+      const wd = dayOfWeek(day);
+      if (wd === 4) expect(pz.tunnels.length, `day ${day}`).toBe(1);
+      if (wd === 5) expect(pz.depots.some((d) => d.goods), `day ${day}`).toBe(true);
+      if (wd === 0 || wd === 6) expect(pz.depots.some((d) => new Set(d.trains).size > 1), `day ${day}`).toBe(true);
+    }
+  });
+
+  it("starts the block-signal table over on the same weekday when it runs out", () => {
+    const later = BLOCK_FROM + DAILIES.length + 3;
+    expect(dayOfWeek(later)).toBe(dayOfWeek(BLOCK_FROM + 3));
+    expect(generate(later, false).depots).toEqual(generate(BLOCK_FROM + 3, false).depots);
+  });
 
   it("keeps No. 0001 and No. 0002 as they were released", () => {
     const one = generate(1, false);

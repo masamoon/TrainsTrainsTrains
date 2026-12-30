@@ -116,7 +116,7 @@ export function starsSvg(filled: number, size = 20, count = 3): SVGSVGElement {
 }
 
 export function resultRows(rows: Outcome[][], square = 36): HTMLElement {
-  const labels: Record<Outcome, string> = { arrived: "arrived", wrong: "wrong platform", crashed: "crashed" };
+  const labels: Record<Outcome, string> = { arrived: "arrived", wrong: "wrong platform or late", crashed: "crashed or stuck" };
   return h(
     "div",
     { class: "rows", role: "img", "aria-label": rows.map((r, i) => `Departure ${i + 1}: ${r.map((o) => labels[o]).join(", ")}`).join(". ") },
